@@ -1,4 +1,4 @@
-# NetworkMonitor 0.34 architecture
+# NetworkMonitor 0.35 architecture
 
 One Berry class in `NetworkMonitor.ax`. The required `tcp` module is documented as TC002-only. The app adds no shared modules or background apps and does not change device settings.
 
@@ -37,7 +37,7 @@ The optional host indicator partitions the content width when items fit beside t
 
 On-device boundary checks also accepted 52 synthetic TCP targets and rejected 53 with a visible `Host limit` error. A separate 52-host rendering demo confirmed exactly one white and 51 gray indicator pixels. Network polling was disabled in those test harnesses. These checks do not constitute deployment of the full revised app.
 
-ALERTS and NODES share `draw_position_indicator(count, position)`. ALERTS supplies the failure count and `fail_pos`; NODES supplies the target count and `node_pos`. Both pages suppress marks for zero or one item. The ALERTS second text baseline moves up one pixel only when an indicator is visible (enabled and at least two failures). The existing `node_indicator`, `color_node_active` and `color_node_idle` keys are retained for configuration compatibility; their UI labels now refer to page positions. HOME and eight-row rendering are unchanged.
+ALERTS and NODES share `draw_position_indicator(count, position, show_failures)`. ALERTS supplies the failure count and `fail_pos`; NODES supplies the target count and `node_pos`. Both pages suppress marks for zero or one item. The ALERTS second text baseline moves up one pixel only when an indicator is visible (enabled and at least two failures). The existing `node_indicator`, `color_node_active` and `color_node_idle` keys are retained for configuration compatibility; their UI labels now refer to page positions. HOME and eight-row rendering are unchanged.
 
 The combined 0.31 renderer was compiled and captured on TC002 in a temporary synthetic demo, with and without an instance icon. ALERTS displayed three marks for three failures; NODES displayed four for four configured targets. Captures exercised scrolling text and page changes without runtime errors. The original source and all stored configuration values were restored and compared exactly afterward.
 
@@ -56,3 +56,17 @@ The device keeps a script visible during the outgoing transition; `on_hide` may 
 ## Version 0.34 shared-scale verification
 
 `python3 tests/check_graph_scale.py` passed four local syntax-adapted checks covering combined host bounds, failure exclusion, expired minima/maxima, zero and failure-only histories, and the disabled mode initialization. `python3 tests/check_rotation_handoff.py` also passed all four existing regression checks. These are local logic checks, not Berry compilation or device rendering verification. Version 0.34 has not been installed or verified on hardware as part of this change.
+
+## Host labels in 0.35
+
+During configuration loading, the parser removes the optional short-name prefix before validating the probe target. It resolves the display label once for NODES and ALERTS. The configured short name takes precedence over the Host display setting. The probe retains its original target. On displays taller than eight rows, enabled NODES protocol icons occupy content columns 0–6 and leave column 7 clear before the label. Disabling the icon gives the label the full content width. ALERTS uses the full width for the host label and retains the failure cross beside the reason on two-line layouts. NODES colors failing position marks from the failure color, using full intensity for the selected host and 60% for the rest.
+
+The revised 0.35 build compiled on a TC002 running AWTRIX NG 1.2.3 as the separate instance `NetworkMonitor-ProtocolTest`. Readback confirmed that the app configuration was preserved. Framebuffer samples during natural page progression showed eight NODES positions, with TCP icons at positions 1–6 and HTTP icons at positions 7–8. The capture verified the positions and icons. The scrolling label text was not decoded.
+
+The build with the protocol-icon toggle and revised ALERTS layout compiled on the same TC002 test instance. Existing configuration values were preserved and the new toggle read back as enabled. NODES framebuffer samples contained both the selected failure color (`#FF4040`) and its dimmed counterpart (`#992626`) across separate frames.
+
+A follow-up TC002 run temporarily configured loopback targets and exercised all three Host display modes. Framebuffer samples showed all four TCP/HTTP entries on both NODES and ALERTS in `full` and `host`. In `host_port`, captures showed TCP, HTTP and a short name across the ALERTS runs, plus the HTTP entry on NODES in a single-target run. The short-name widths on ALERTS stayed the same where captured across modes. The ALERTS host text reached column zero in a full-width capture, and the failure cross remained on the lower line. NODES was captured with its protocol icons enabled and disabled. These captures checked layout and position marks; the scrolling text was not decoded character by character. All original test-instance settings were restored and compared exactly after each run.
+
+## Knob navigation in 0.35
+
+A TC002 knob press cycles the available pages and resets the host positions. A detent on ALERTS or NODES changes the selected host with wraparound. While NetworkMonitor is visible and its configuration is valid, it consumes knob turns even on HOME or with a single host, and consumes the long and release events of a press. Both actions restart the current entry reading window and renew the knob hold. The timeout callback checks that the app is visible and that its token still owns the hold before requesting a rotation handoff. The installed test build compiled on TC002 and was confirmed active. Physical knob input has not been independently verified.

@@ -1,4 +1,15 @@
-# What’s new in 0.34
+# What’s new in 0.35
+
+- Press the TC002 knob to switch pages and turn it to browse hosts. Each manual change restarts the reading time and the knob hold timer. Turning on HOME or a page with fewer than two hosts leaves brightness and volume unchanged.
+
+- Added **Host display** for NODES and ALERTS. Choose the full target (default), host and port, or host only.
+- Added optional short names for TCP and HTTP targets. Write `[Gateway]router:22` or `[Web Status]https://example.com/health`. A short name takes precedence over **Host display** for that target.
+- Enlarged the TCP and HTTP icons on NODES to 7 × 5 pixels. Turn off **Show NODES protocol icon** to give the label the full content width.
+- Reduced the padding around the HOME icon to give the public IP three more columns.
+- The ALERTS host label uses the full content width, and the left-aligned failure cross leaves more room for the reason.
+- The NODES position indicator uses the failure color for the selected failing host and a dimmer shade for other failing hosts.
+
+## What’s new in 0.34
 
 - Added **Shared graph scale**, enabled by default. All TCP and HTTP response-history graphs now use a common successful minimum and maximum for bar heights and the green-to-orange gradient, making response times comparable across hosts. Failed checks remain red and do not affect the scale. Disable the setting to restore independent scaling per host.
 - The shared scale follows retained history and updates when old samples expire. Public-IP requests are excluded.
