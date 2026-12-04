@@ -1,6 +1,6 @@
 # What’s new in 0.35
 
-- Press the TC002 knob to switch pages and turn it to browse hosts. Each manual change restarts the reading time and the knob hold timer. Turning on HOME or a page with fewer than two hosts leaves brightness and volume unchanged.
+- Press the TC002 knob to switch pages and turn it to browse hosts. Each manual change restarts the reading time and the knob hold timer. An expired hold lets the current entry finish before advancing to the next app. Turning on HOME or a page with fewer than two hosts leaves brightness and volume unchanged.
 
 - Added **Host display** for NODES and ALERTS. Choose the full target (default), host and port, or host only.
 - Added optional short names for TCP and HTTP targets. Write `[Gateway]router:22` or `[Web Status]https://example.com/health`. A short name takes precedence over **Host display** for that target.
