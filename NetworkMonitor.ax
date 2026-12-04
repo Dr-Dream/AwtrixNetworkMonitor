@@ -87,7 +87,7 @@ class NetworkMonitor
   var mode
   var pagetime_ms
   var page
-  var manual_timer
+  var manual_hold_until
 
   var visible, held, scrollwait_ms, entry_min, entry_max
   var strip_labels, strip_counts, strip_done, strip_widths, strip_targets
@@ -211,7 +211,7 @@ class NetworkMonitor
     self.mode = store.get("mode")
     self.pagetime_ms = int(store.get("pagetime")) * 1000
     self.page = 0
-    self.manual_timer = nil
+    self.manual_hold_until = nil
 
     self.scroll_opts = {
       "mode": "wrap",
@@ -434,10 +434,7 @@ class NetworkMonitor
     end
     self.visible = false
     self.held = false
-    if self.manual_timer != nil
-      timer.cancel(self.manual_timer)
-      self.manual_timer = nil
-    end
+    self.manual_hold_until = nil
     rotation.resume()
     rotation.next()
   end
@@ -469,7 +466,7 @@ class NetworkMonitor
       self.page = 0
     end
 
-    if !manual && self.mode == "auto" && self.visible && self.page == 0 && self.manual_timer == nil
+    if !manual && self.mode == "auto" && self.visible && self.page == 0 && self.manual_hold_until == nil
       self.finish_turn()
       return
     end
@@ -851,7 +848,9 @@ class NetworkMonitor
     var complete = now >= self.entry_min &&
                    ((self.strip_done[0] && self.strip_done[1]) || now >= self.entry_max)
     if self.visible && complete
-      if self.page == 2 && self.node_pos + 1 < size(self.node_indexes)
+      if self.manual_hold_until != nil && now >= self.manual_hold_until
+        self.finish_turn()
+      elif self.page == 2 && self.node_pos + 1 < size(self.node_indexes)
         self.node_pos += 1
         self.reset_entry()
       elif self.page == 1 && self.fail_pos + 1 < size(self.fail_indexes)
@@ -927,10 +926,7 @@ class NetworkMonitor
       self.held = false
       rotation.resume()
     end
-    if self.manual_timer != nil
-      timer.cancel(self.manual_timer)
-      self.manual_timer = nil
-    end
+    self.manual_hold_until = nil
   end
 
   # --------------------------------------------------
@@ -958,17 +954,8 @@ class NetworkMonitor
       return ev == "long" || ev == "release"
     end
 
-    if self.manual_timer != nil
-      timer.cancel(self.manual_timer)
-    end
-    var token = nil
-    token = timer.after(self.manualhold_ms, def ()
-      if !self.visible || self.manual_timer != token return end
-      self.manual_timer = nil
-      self.finish_turn()
-    end)
-    self.manual_timer = token
-    if token != nil && !self.held
+    self.manual_hold_until = now_ms() + self.manualhold_ms
+    if !self.held
       self.held = true
       rotation.pause()
     end

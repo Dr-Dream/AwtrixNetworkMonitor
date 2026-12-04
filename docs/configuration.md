@@ -46,7 +46,7 @@ The relative mapping was compiled and executed in a temporary TC002 demo with sy
 
 On TC002, press the knob to cycle through available pages in either page mode. A page change starts at the first host and restarts its reading window. Turn the knob on ALERTS or NODES to browse hosts in either direction and restart the reading window for the selected host. Host navigation wraps around the list. While NetworkMonitor is visible and its configuration is valid, it consumes knob turns even on HOME or with a single host, and consumes the long and release events of a press.
 
-Each page or host change made with the knob restarts **Hold after knob input**. On expiry, the display advances to the next app. Automatic entry progression still follows the minimum entry duration and scroll wait limit.
+Each page or host change made with the knob restarts **Hold after knob input**. After expiry, the current entry finishes its reading window before the display advances. Automatic entry progression still follows the minimum entry duration and scroll wait limit.
 
 ## Host display
 

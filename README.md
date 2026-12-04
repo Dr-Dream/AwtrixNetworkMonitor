@@ -182,7 +182,7 @@ All settings are available in the app's gear menu. Defaults below apply to a new
 | **Scroll speed** (`scrollspeed`) | 65% | Scrolling speed; 10–300%. Firmware base speed at 100% is 21 pixels/s. |
 | **Scroll gap** (`scrollgap`) | 10 px | Gap between scrolling repeats; 0–100 px. |
 | **Scroll start delay** (`scrollhold`) | 500 ms | Pause before scrolling begins; 0–5000 ms. |
-| **Hold after knob input** (`manualhold`) | 20 s | Hold after the last page or host change made with the knob; 10–180 s. When it expires, the device advances to the next app. |
+| **Hold after knob input** (`manualhold`) | 20 s | Hold after the last page or host change made with the knob; 10–180 s. After it expires, the current entry finishes its reading window before the device advances. |
 | **Manual display duration** (`manualtime`) | 30 s | Normal app dwell time in manual mode before knob interaction; 5–180 s. |
 
 ### Icon
