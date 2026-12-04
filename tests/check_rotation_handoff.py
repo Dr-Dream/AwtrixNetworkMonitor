@@ -15,11 +15,12 @@ def load_methods():
     source = SOURCE.read_text()
     methods = {}
     for name in ("finish_turn", "next_page", "on_hide"):
-        match = re.search(r"^  def " + name + r"\(\)\n(.*?)^  end$", source, re.M | re.S)
+        match = re.search(r"^  def " + name + r"\(([^\n]*)\)\n(.*?)^  end$", source, re.M | re.S)
         if match is None:
             raise AssertionError(f"Missing method: {name}")
-        lines = [f"def {name}(self):"]
-        for line in match[1].splitlines():
+        args = ", " + match[1] if match[1] else ""
+        lines = [f"def {name}(self{args}):"]
+        for line in match[2].splitlines():
             if line.strip() == "end":
                 continue
             line = line[2:]
@@ -60,8 +61,8 @@ class RotationHandoffTests(unittest.TestCase):
 
     def test_repeated_completion_before_hide_advances_once(self):
         # The next loop can run before the transition delivers on_hide.
-        self.app.next_page()
-        self.app.next_page()
+        self.app.next_page(False)
+        self.app.next_page(False)
         self.app.on_hide()
         self.assertEqual(self.events, ["resume", "next"])
         self.assertFalse(self.app.visible)
@@ -70,10 +71,25 @@ class RotationHandoffTests(unittest.TestCase):
     def test_final_nodes_page_and_late_timer_advance_once(self):
         self.app.show_nodes = True
         self.app.page = 2
-        self.app.next_page()
+        self.app.next_page(False)
         self.app.finish_turn()
         self.app.on_hide()
         self.assertEqual(self.events, ["resume", "next"])
+
+    def test_manual_page_wrap_does_not_advance_rotation(self):
+        self.app.page = 2
+        self.app.next_page(True)
+        self.assertEqual(self.app.page, 0)
+        self.assertTrue(self.app.visible)
+        self.assertEqual(self.events, [])
+
+    def test_auto_page_wrap_respects_knob_hold(self):
+        self.app.page = 2
+        self.app.manual_timer = 7
+        self.app.next_page(False)
+        self.assertTrue(self.app.visible)
+        self.assertEqual(self.app.manual_timer, 7)
+        self.assertEqual(self.events, [])
 
     def test_hidden_app_cannot_advance_other_app(self):
         self.app.visible = False

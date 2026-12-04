@@ -2,7 +2,7 @@
 
 Keep an eye on your network from your AWTRIX NG clock. NetworkMonitor checks TCP services and HTTP endpoints, shows your public IP address, and cycles through a network overview, active failures, and per-host response history.
 
-**Platform:** Ulanzi TC002 · **Display:** 52 × 16 · **Version:** 0.34
+**Platform:** Ulanzi TC002 · **Display:** 52 × 16 · **Version:** 0.35
 
 **Authors:** Dr-Dream / ChatGPT / Codex
 
@@ -46,14 +46,14 @@ The lower counters use the full available interface width; their indentation abo
 
 ```text
 +--------------------------------------------------+
-| [alert]  https://example.com/health                |
-|   [X]    HTTP 503  1/2                            |
+| https://example.com/health                         |
+| [X] HTTP 503  1/2                                  |
 +--------------------------------------------------+
 ```
 
-An optional bottom-row indicator shows the current alert in white and other active failures in gray. Its positions refer only to failed targets, in alert order. It uses the same spacing and colors as the NODES indicator, and is enabled by default through **Show page indicators**. With just one failure, the indicator is hidden and the original text position is retained. The second text line moves up one pixel while the indicator is visible.
+An optional bottom-row indicator shows the current alert in white and other active failures in gray. Its positions refer only to failed targets, in alert order. It uses the same spacing as the NODES indicator and is enabled by default through **Show page indicators**. With just one failure, the indicator is hidden and the original text position is retained. The second text line moves up one pixel while the indicator is visible.
 
-Only failed targets appear here. The first line shows the target; the second shows the failure reason and its position in the failure list. The upper pictogram and lower cross identify an alert; the cross pulses. The page is skipped when there are no failed targets.
+Only failed targets appear here. The first line shows the target; the second shows the failure reason and its position in the failure list. The host label uses the full content width. A cross marks the failure reason on two-line displays. The page is skipped when there are no failed targets.
 
 Examples of failure reasons include `HTTP 503`, `Network error`, `timeout`, `refused`, and `dns`; TCP reason strings come from the firmware.
 
@@ -67,14 +67,14 @@ Examples of failure reasons include `HTTP 503`, `Network error`, `timeout`, `ref
          older --------------------------> newer
 ```
 
-The upper line shows a small TCP or HTTP pictogram, the target, and its result in one scrolling line. A successful result is a time in milliseconds; `ERR` means failure, and `--` means no completed result yet. A trailing `...` marks a check in progress while the last completed result remains visible.
+The upper line shows the target and its result in one scrolling line, with a TCP or HTTP pictogram when **Show NODES protocol icon** is enabled. A successful result is a time in milliseconds; `ERR` means failure, and `--` means no completed result yet. A trailing `...` marks a check in progress while the last completed result remains visible.
 
 The graph fills the lower half of the available interface area:
 
 - One completed check occupies one pixel column.
 - Successful bars use a green-to-orange vertical gradient relative to the minimum successful response time across all retained TCP and HTTP histories by default. Stable values stay green; small fluctuations receive a slight tint, and substantial increases move toward orange. Falling values become greener again. **Full orange increase** (100% by default) sets the minimum relative growth needed to reach orange; when the observed range is larger, its maximum becomes the orange endpoint. Bar heights share the largest successful response time across those histories, so equal latencies have equal heights and colors on every host. Disable **Shared graph scale** to use each host’s own minimum and maximum. Failed checks do not affect either scale.
 - Failed checks are full-height red bars.
-- An optional bottom-row host indicator highlights the current host in white and the others in gray. Slots are distributed evenly across the available interface width, with small gaps where space permits. Each host has its own slot, up to one host per pixel. When the item count exceeds the width beside the instance icon (36 with default geometry), the indicator extends across the full bottom row beneath the icon without resizing it. NODES uses the total host count; ALERTS uses the current failure count. The combined TCP + HTTP target count must not exceed the display width (52 on TC002), with or without an icon. Excess targets reject the entire list and show a Host limit message; checks remain paused until the configuration is corrected. With just one host, the indicator is hidden and the graph keeps its full height. The graph reserves one row only while the indicator is visible. Disable **Show page indicators** to restore the full graph height.
+- An optional bottom-row host indicator shows the selected host in white and other hosts in gray by default. Failed hosts use the failure color, dimmed to 60% when unselected. Slots are distributed evenly across the available interface width, with small gaps where space permits. Each host has its own slot, up to one host per pixel. When the item count exceeds the width beside the instance icon (36 with default geometry), the indicator extends across the full bottom row beneath the icon without resizing it. NODES uses the total host count; ALERTS uses the current failure count. The combined TCP + HTTP target count must not exceed the display width (52 on TC002), with or without an icon. Excess targets reject the entire list and show a Host limit message; checks remain paused until the configuration is corrected. With just one host, the indicator is hidden and the graph keeps its full height. The graph reserves one row only while the indicator is visible. Disable **Show page indicators** to restore the full graph height.
 - Oldest samples appear on the left; newest samples appear on the right. Once full, the graph drops the oldest sample.
 - With no samples, a dim baseline is shown. With no configured targets, the page displays `--` and `0 targets`.
 
@@ -101,7 +101,7 @@ Use different icons and colors to distinguish multiple installed copies, such as
 +--------------+-----------------------------------+
 ```
 
-The large icon stays on the left on every page. All original page/protocol pictograms remain visible to its right. On TC002, the default icon area is 14 × 14 pixels, with a one-pixel left margin, a one-pixel gap before the interface, and vertical centering. Disabling the icon restores the original full-width layout.
+The large icon stays on the left on every page. Page content and enabled pictograms appear to its right. On TC002, the default icon area is 14 × 14 pixels, with a one-pixel left margin, a one-pixel gap before the interface, and vertical centering. Disabling the icon restores the original full-width layout.
 
 Available choices: `home`, `shield` (VPN), `server`, `wifi`, `database`, and `cloud`. These identify the script instance; choosing a shield does not add a VPN check.
 
@@ -113,7 +113,9 @@ Available choices: `home`, `shield` (VPN), `server`, `wifi`, `database`, and `cl
 | --- | --- |
 | Middle/select button | Requests a new node scan and public IP refresh after the current operation finishes. |
 | `auto` mode | HOME → ALERTS if needed → NODES if enabled → next app in the device rotation. |
-| `manual` mode | Turn the knob left or right to change pages. Entries within a page still advance automatically. |
+| `manual` mode | Stay on the current page until a knob press. Entries within a page still advance automatically. |
+| Knob press | Cycle HOME → ALERTS (when failures exist) → NODES (when enabled) → HOME in either mode. Start at the first host and restart the reading timer. |
+| Knob turn | Move to the previous or next host on ALERTS or NODES, wrapping at either end. Restart the host reading timer. On HOME or a page with fewer than two hosts, turning the knob leaves the display and device controls unchanged. |
 
 Each entry stays for at least **Minimum entry duration**. Long text gets time to scroll, bounded by **Scroll wait limit**. In automatic mode, NetworkMonitor holds the app rotation while it shows its entries. A long target list can therefore take considerably longer than one page duration.
 
@@ -128,14 +130,16 @@ Each entry stays for at least **Minimum entry duration**. Long text gets time to
 Example TCP hosts:
 
 ```text
-192.168.1.1:80,example.com:443,nas.local:445
+[Gateway]192.168.1.1:80,example.com:443,nas.local:445
 ```
 
 Example HTTP URLs:
 
 ```text
-https://example.com/health,http://192.168.1.10:8080/status
+[Web Status]https://example.com/health,http://192.168.1.10:8080/status
 ```
+
+**Host display** controls how targets appear on NODES and ALERTS. Choose the full target (default), host and port, or host only. An optional short name in square brackets overrides this setting for that target. The space after the closing bracket is optional.
 
 Spaces around entries are allowed. TCP entries require an explicit port from 1 to 65535. HTTP entries require a complete `http://` or `https://` URL. Encode commas within URLs as `%2C`. Invalid entries are skipped and logged.
 
@@ -165,16 +169,18 @@ All settings are available in the app's gear menu. Defaults below apply to a new
 | **Page mode** (`mode`) | `auto` | `auto` or `manual`; see controls above. |
 | **Minimum entry duration** (`pagetime`) | 5 s | Minimum time for HOME or one target entry, not an entire target list; 2–30 s. |
 | **Scroll wait limit** (`scrollwait`) | 60 s | Maximum wait per entry; 10–180 s. The effective limit is at least the minimum entry duration. |
+| **Host display** (`host_display`) | `full` | Full target, host and port, or host only. A short name takes precedence. |
+| **Show NODES protocol icon** (`show_protocol_icon`) | On | Show the TCP or HTTP icon on NODES on displays taller than eight rows. |
 | **Show page indicators** (`node_indicator`) | On | Show evenly spaced position marks in the bottom row of NODES and ALERTS when the page has at least two items. Enabled by default. |
-| **Active position indicator** (`color_node_active`) | `#FFFFFF` | Current host or alert mark. |
-| **Other position indicators** (`color_node_idle`) | `#606060` | Other host or alert marks. |
+| **Active position indicator** (`color_node_active`) | `#FFFFFF` | Current NODES host without a failure, or current ALERTS mark. |
+| **Other position indicators** (`color_node_idle`) | `#606060` | Other NODES hosts without a failure, or other ALERTS marks. |
 | **Shared graph scale** (`graph_shared_scale`) | On | Use a common successful minimum and maximum across all TCP and HTTP histories for bar heights and gradient. Off restores independent scaling per host. |
 | **Graph gradient** (`graph_gradient`) | On | Green-to-orange vertical gradient for successful history bars. Off uses a solid Success color. |
 | **Full orange increase** (`graph_full_pct`) | 100% | Minimum increase above the retained successful minimum needed for full orange; 10–1000%. Larger values soften the color change. |
 | **Scroll speed** (`scrollspeed`) | 65% | Scrolling speed; 10–300%. Firmware base speed at 100% is 21 pixels/s. |
 | **Scroll gap** (`scrollgap`) | 10 px | Gap between scrolling repeats; 0–100 px. |
 | **Scroll start delay** (`scrollhold`) | 500 ms | Pause before scrolling begins; 0–5000 ms. |
-| **Hold after knob input** (`manualhold`) | 20 s | Hold after the last manual knob turn; 10–180 s. When it expires, the device advances to the next app. |
+| **Hold after knob input** (`manualhold`) | 20 s | Hold after the last page or host change made with the knob; 10–180 s. When it expires, the device advances to the next app. |
 | **Manual display duration** (`manualtime`) | 30 s | Normal app dwell time in manual mode before knob interaction; 5–180 s. |
 
 ### Icon
@@ -217,37 +223,3 @@ No API key or external icon pack is required. Do not include passwords or tokens
 Version 0.27 was compiled and run on TC002 with AWTRIX NG 1.2.3; all six instance icons were checked through the framebuffer. The 0.31 rendering methods were compiled and captured in a synthetic device demo, including ALERTS and NODES indicators with and without an instance icon. Boundary tests accepted 52 targets and rejected 53 without an icon. These tests do not cover every network failure mode, firmware version or deployment of the full revised app.
 
 Complete source: [NetworkMonitor.ax](https://github.com/Dr-Dream/AwtrixNetworkMonitor/blob/main/NetworkMonitor.ax). Implementation details: [architecture](https://github.com/Dr-Dream/AwtrixNetworkMonitor/blob/main/docs/architecture.md).
-
-## Screenshots and animation
-
-[Downloadable PNG screenshots and animated GIF](https://github.com/Dr-Dream/AwtrixNetworkMonitor/blob/main/docs/media/README.md) show real device captures made with temporary demonstration hosts. The original host configuration was restored after recording.
-
-Screenshots and animation use a visible LED grid with dark gaps between pixels, preserving the captured pixel layout and lit colors.
-
-### HOME
-
-| Without instance icon | With instance icon |
-| --- | --- |
-| <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/home.png" alt="HOME without an instance icon" width="416"> | <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/home-with-icon.png" alt="HOME with an instance icon" width="416"> |
-
-### ALERTS
-
-| Without instance icon | With instance icon |
-| --- | --- |
-| <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/alerts.png" alt="ALERTS without an instance icon" width="416"> | <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/alerts-with-icon.png" alt="ALERTS with an instance icon" width="416"> |
-
-### NODES — TCP
-
-| Without instance icon | With instance icon |
-| --- | --- |
-| <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/nodes-tcp.png" alt="NODES — TCP without an instance icon" width="416"> | <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/nodes-tcp-with-icon.png" alt="NODES — TCP with an instance icon" width="416"> |
-
-### NODES — HTTP
-
-| Without instance icon | With instance icon |
-| --- | --- |
-| <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/nodes-http.png" alt="NODES — HTTP without an instance icon" width="416"> | <img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/nodes-http-with-icon.png" alt="NODES — HTTP with an instance icon" width="416"> |
-
-### Animated demonstration
-
-<img src="https://raw.githubusercontent.com/Dr-Dream/AwtrixNetworkMonitor/main/docs/media/networkmonitor-demo.gif" alt="NetworkMonitor page demonstration" width="520">

@@ -1,20 +1,22 @@
 # @name    Network-Monitor-TCP-HTTP
 # @desc    TCP, HTTP and public IP monitoring (TC002)
 # @author  Dr-Dream / ChatGPT / Codex
-# @version 0.34
+# @version 0.35
 
 # @needs tcp
 
-# @config tcphosts     text   "TCP hosts"       default="" maxlen=256 hint="example.com:443,192.168.1.1:80" group="Monitoring"
-# @config httphosts    text   "HTTP URLs"       default="" maxlen=512 hint="https://example.com,http://192.168.1.1" group="Monitoring"
+# @config tcphosts     text   "TCP hosts"       default="" maxlen=256 hint="[Gateway] example.com:443,192.168.1.1:80" group="Monitoring"
+# @config httphosts    text   "HTTP URLs"       default="" maxlen=512 hint="[Website] https://example.com,http://192.168.1.1" group="Monitoring"
 # @config ipurl        text   "Public IP URL" default="http://ifconfig.me/ip" maxlen=256 help="Response must contain only an IP address" group="Monitoring"
 # @config interval     number "Check interval"  default=60 min=30 max=600 unit=s group="Monitoring"
 # @config wanperiod    number "Public IP refresh"     default=300 min=60 max=3600 unit=s group="Monitoring"
 # @config tcp_timeout  number "TCP timeout"     default=4 min=1 max=30 unit=s group="Monitoring"
 # @config http_timeout number "HTTP timeout"    default=5 min=1 max=30 unit=s group="Monitoring"
+# @config show_protocol_icon bool "Show NODES protocol icon" default=true group="Display"
 # @config show_nodes   bool "Show NODES page" default=true group="Monitoring"
 
 # @config mode         select "Page mode"       default=auto options=auto,manual group="Display"
+# @config host_display select "Host display" default=full options=full,host_port,host help="Full target, host and port, or host only" group="Display"
 # @config scrollwait   number "Scroll wait limit" default=60 min=10 max=180 unit=s group="Display"
 # @config pagetime     number "Minimum entry duration"   default=5 min=2 max=30 unit=s group="Display"
 
@@ -96,7 +98,7 @@ class NetworkMonitor
   var icon_lines, icon_dots, icon_left, icon_side, icon_top, content_x, content_width
   var graph_gradient, graph_colors, graph_full_pct
   var graph_shared_scale, graph_min, graph_max
-  var node_indicator, color_node_active, color_node_idle
+  var show_protocol_icon, node_indicator, color_node_active, color_node_idle, color_node_fail_idle
   var config_error
   var scroll_opts
 
@@ -134,6 +136,10 @@ class NetworkMonitor
     self.color_dim = store.get("color_dim")
     self.color_reason = store.get("color_reason")
     self.color_empty = store.get("color_empty")
+    self.show_protocol_icon = store.get("show_protocol_icon")
+    self.color_node_fail_idle = rgb(((self.color_fail >> 16) & 255) * 3 / 5,
+                                   ((self.color_fail >> 8) & 255) * 3 / 5,
+                                   (self.color_fail & 255) * 3 / 5)
     self.node_indicator = store.get("node_indicator")
     self.color_node_active = store.get("color_node_active")
     self.color_node_idle = store.get("color_node_idle")
@@ -238,6 +244,13 @@ class NetworkMonitor
   # Configuration
   # --------------------------------------------------
 
+  def host_alias(part)
+    var alias = re.search("^\\s*\\[\\s*(\\S.*?)\\s*\\]\\s*(\\S+)\\s*$", part)
+    # A bracketed address followed by a port is a bare TCP target.
+    if alias != nil && re.search("^:\\d+$", alias[2]) != nil return nil end
+    return alias
+  end
+
   def load_nodes()
     var raw_tcp = store.get("tcphosts")
     var raw_http = store.get("httphosts")
@@ -245,8 +258,10 @@ class NetworkMonitor
     var parts = re.matchall("[^,]+", raw_tcp)
 
     for part : parts
+      var alias = self.host_alias(part)
+      var entry = alias == nil ? part : alias[2]
       if re.search("^\\s*$", part) == nil
-        var m = re.search("^\\s*(\\S+):(\\d+)\\s*$", part)
+        var m = re.search("^\\s*(\\S+):(\\d+)\\s*$", entry)
 
         if m != nil
           var host = m[1]
@@ -255,6 +270,7 @@ class NetworkMonitor
           if port > 0 && port <= 65535 && size(host) <= 253
             self.nodes.push({
               "kind": "TCP",
+              "display_target": alias == nil ? nil : alias[1],
               "target": host + ":" + str(port),
               "host": host,
               "port": port,
@@ -279,12 +295,15 @@ class NetworkMonitor
     parts = re.matchall("[^,]+", raw_http)
 
     for part : parts
+      var alias = self.host_alias(part)
+      var entry = alias == nil ? part : alias[2]
       if re.search("^\\s*$", part) == nil
-        var m = re.search("^\\s*(https?://\\S+)\\s*$", part)
+        var m = re.search("^\\s*(https?://\\S+)\\s*$", entry)
 
         if m != nil
           self.nodes.push({
             "kind": "HTTP",
+            "display_target": alias == nil ? nil : alias[1],
             "target": m[1],
             "state": "WAIT",
             "latency": -1,
@@ -310,7 +329,11 @@ class NetworkMonitor
       return
     end
 
+    var host_display = store.get("host_display")
     for node : self.nodes
+      if node["display_target"] == nil
+        node["display_target"] = self.format_host(node, host_display)
+      end
       if node["kind"] == "TCP"
         self.tcp_count += 1
       else
@@ -383,7 +406,7 @@ class NetworkMonitor
     end
 
     if node["checking"] result += " ..." end
-    return node["target"] + " " + result
+    return node["display_target"] + " " + result
   end
 
   # Use the API completion count rather than estimating scroll duration.
@@ -419,7 +442,7 @@ class NetworkMonitor
     rotation.next()
   end
 
-  def next_page()
+  def next_page(manual)
     # HOME -> ALERTS (if failures) -> NODES (if enabled) -> HOME
     # ALERTS is skipped when there are no failures.
 
@@ -446,7 +469,7 @@ class NetworkMonitor
       self.page = 0
     end
 
-    if self.mode == "auto" && self.visible && self.page == 0
+    if !manual && self.mode == "auto" && self.visible && self.page == 0 && self.manual_timer == nil
       self.finish_turn()
       return
     end
@@ -455,6 +478,28 @@ class NetworkMonitor
     self.node_pos = 0
 
     self.reset_entry()
+  end
+
+  def format_host(node, mode)
+    var target = node["target"]
+    if node["kind"] == "TCP"
+      if mode == "host" return node["host"] end
+      return target
+    end
+
+    if mode != "host" && mode != "host_port" return target end
+    var authority = re.search("^(https?)://([^/?#]+)", target)
+    if authority == nil return target end
+
+    var endpoint = authority[2]
+    var credentials = re.search("^.*@(.+)$", endpoint)
+    if credentials != nil endpoint = credentials[1] end
+    var explicit_port = re.search("^(\\[[^\\]]+\\]|[^:]+):(\\d+)$", endpoint)
+    if explicit_port != nil
+      return mode == "host" ? explicit_port[1] : endpoint
+    end
+    if mode == "host" return endpoint end
+    return endpoint + (authority[1] == "https" ? ":443" : ":80")
   end
 
   # --------------------------------------------------
@@ -483,7 +528,7 @@ class NetworkMonitor
         var result_color = self.color_wait
         if node["state"] == "OK" result_color = self.color_ok end
         if node["state"] == "FAIL" result_color = self.color_fail end
-        node["title"] = [[node["target"] + " ", self.color_text],
+        node["title"] = [[node["display_target"] + " ", self.color_text],
                          [result, result_color]]
       end
 
@@ -502,12 +547,12 @@ class NetworkMonitor
     var pos = 0
     for index : self.fail_indexes
       self.nodes[index]["alert"] = self.nodes[index]["reason"] + "  " + str(pos + 1) + "/" + str(size(self.fail_indexes))
-      self.nodes[index]["compact_alert"] = self.nodes[index]["target"] + " " + self.nodes[index]["alert"]
+      self.nodes[index]["compact_alert"] = self.nodes[index]["display_target"] + " " + self.nodes[index]["alert"]
       pos += 1
     end
     self.prepare_home()
     if self.page == 1 && self.fail_count == 0
-      self.next_page()
+      self.next_page(false)
     end
 
     if size(self.fail_indexes) > 0
@@ -813,7 +858,7 @@ class NetworkMonitor
         self.fail_pos += 1
         self.reset_entry()
       elif self.mode == "auto"
-        self.next_page()
+        self.next_page(false)
       else
         # Repeat entries on the same page in manual mode.
         self.node_pos = 0
@@ -893,79 +938,39 @@ class NetworkMonitor
   # --------------------------------------------------
 
   def on_knob(ev)
-    if self.mode != "manual"
-      return false
-    end
+    if !self.visible || self.config_error != "" return false end
 
-    if ev != "left" && ev != "right"
-      return false
-    end
-
-    if ev == "right"
-      # HOME -> ALERTS (if failures) -> NODES (if enabled) -> HOME.
-
-      if self.page == 0
-        if self.fail_count > 0
-          self.page = 1
-        elif self.show_nodes
-          self.page = 2
-        else
-          self.page = 0
-        end
-
-      elif self.page == 1
-        if self.show_nodes
-          self.page = 2
-        else
-          self.page = 0
-        end
-
-      elif self.page == 2
-        self.page = 0
+    if ev == "press"
+      self.next_page(true)
+    elif ev == "left" || ev == "right"
+      var step = ev == "right" ? 1 : -1
+      if self.page == 1 && size(self.fail_indexes) > 1
+        var count = size(self.fail_indexes)
+        self.fail_pos = (self.fail_pos + step + count) % count
+      elif self.page == 2 && size(self.node_indexes) > 1
+        var count = size(self.node_indexes)
+        self.node_pos = (self.node_pos + step + count) % count
+      else
+        return true
       end
-
+      self.reset_entry()
     else
-      # Reverse order:
-      # HOME <- ALERTS <- NODES <- HOME.
-
-      if self.page == 0
-        if self.show_nodes
-          self.page = 2
-        elif self.fail_count > 0
-          self.page = 1
-        else
-          self.page = 0
-        end
-
-      elif self.page == 1
-        self.page = 0
-
-      elif self.page == 2
-        if self.fail_count > 0
-          self.page = 1
-        else
-          self.page = 0
-        end
-      end
+      return ev == "long" || ev == "release"
     end
-
-
-    self.fail_pos = 0
-    self.node_pos = 0
-    self.reset_entry()
-
-    rotation.pause()
 
     if self.manual_timer != nil
       timer.cancel(self.manual_timer)
     end
-
-    self.manual_timer = timer.after(self.manualhold_ms, def ()
+    var token = nil
+    token = timer.after(self.manualhold_ms, def ()
+      if !self.visible || self.manual_timer != token return end
       self.manual_timer = nil
       self.finish_turn()
     end)
-    if self.manual_timer == nil
-      rotation.resume()
+    self.manual_timer = token
+    if token != nil && !self.held
+      self.held = true
+      rotation.pause()
     end
 
     return true
@@ -1046,16 +1051,16 @@ class NetworkMonitor
 
   def draw_page_icon(kind, color)
     if kind == "home"
-      self.px(1, 3, color)
-      self.px(2, 2, color)
-      self.px(3, 1, color)
-      self.px(4, 2, color)
-      self.px(5, 3, color)
+      self.px(0, 3, color)
+      self.px(1, 2, color)
+      self.px(2, 1, color)
+      self.px(3, 2, color)
+      self.px(4, 3, color)
+      self.px(1, 4, color)
+      self.px(1, 5, color)
       self.px(2, 4, color)
-      self.px(2, 5, color)
       self.px(3, 4, color)
-      self.px(4, 4, color)
-      self.px(4, 5, color)
+      self.px(3, 5, color)
 
     elif kind == "nodes"
       self.px(1, 1, color)
@@ -1068,22 +1073,6 @@ class NetworkMonitor
       self.px(4, 4, color)
       self.px(5, 4, color)
 
-    elif kind == "alert"
-      # Shift ALERTS icon 1 pixel right and 1 pixel down.
-      self.px(4, 1, color)
-      self.px(3, 2, color)
-      self.px(5, 2, color)
-      self.px(2, 3, color)
-      self.px(6, 3, color)
-      self.px(1, 4, color)
-      self.px(7, 4, color)
-      self.px(2, 5, color)
-      self.px(6, 5, color)
-      self.px(3, 6, color)
-      self.px(4, 6, color)
-      self.px(5, 6, color)
-      self.px(4, 3, color)
-      self.px(4, 4, color)
     end
   end
 
@@ -1105,18 +1094,18 @@ class NetworkMonitor
       self.px(5, 10, color)
 
     elif state == "FAIL"
-      # Center the cross below the ALERTS icon at column 4.
+      # Align the failure cross with the left edge of the content.
       color = self.color_fail
 
-      self.px(2, 9, color)
-      self.px(3, 10, color)
-      self.px(4, 11, color)
-      self.px(5, 12, color)
-      self.px(6, 13, color)
-      self.px(6, 9, color)
-      self.px(5, 10, color)
+      self.px(0, 9, color)
+      self.px(1, 10, color)
+      self.px(2, 11, color)
       self.px(3, 12, color)
-      self.px(2, 13, color)
+      self.px(4, 13, color)
+      self.px(4, 9, color)
+      self.px(3, 10, color)
+      self.px(1, 12, color)
+      self.px(0, 13, color)
 
     elif state == "CHECK"
       color = self.color_info
@@ -1144,7 +1133,7 @@ class NetworkMonitor
     end
 
     if pulse && (int(now_ms() / 350) % 2) == 0
-      rect_fill(self.content_x + (state == "FAIL" ? 2 : 1), 9, 5, 5, 0x000000)
+      rect_fill(self.content_x + (state == "FAIL" ? 0 : 1), 9, 5, 5, 0x000000)
     end
   end
 
@@ -1171,23 +1160,26 @@ class NetworkMonitor
   def draw_two_lines(page_icon, state, line1, line2,
                      color1, color2, pulse)
 
+    var title_x = page_icon == "alert" ? 0 : 9
+    var detail_x = page_icon == "alert" ? 6 : 9
     self.draw_page_icon(page_icon, color1)
     self.draw_status_icon(state, pulse)
 
     self.scroll_line(0,
-      9, 6, self.content_width - 9,
+      title_x, 6, self.content_width - title_x,
       line1,
       color1
     )
 
     self.scroll_line(1,
-      9, (page_icon == "alert" && self.node_indicator && size(self.fail_indexes) > 1 ? 13 : 14), self.content_width - 9,
+      detail_x, (page_icon == "alert" && self.node_indicator && size(self.fail_indexes) > 1 ? 13 : 14), self.content_width - detail_x,
       line2,
       color2
     )
   end
 
   def draw_one_line(page_icon, state, line, color, pulse)
+    var title_x = page_icon == "home" ? 6 : 9
     self.draw_page_icon(page_icon, color)
 
     # HOME no longer displays the lower status icon.
@@ -1197,12 +1189,12 @@ class NetworkMonitor
 
     if state == "FAIL"
       if (int(now_ms() / 350) % 2) == 0
-        rect_fill(self.content_x + 1, 1, 5, 5, 0x000000)
+        rect_fill(self.content_x + (page_icon == "home" ? 0 : 1), 1, 5, 5, 0x000000)
       end
     end
 
     self.scroll_line(0,
-      9, 6, self.content_width - 9,
+      title_x, 6, self.content_width - title_x,
       line,
       color
     )
@@ -1276,7 +1268,7 @@ class NetworkMonitor
     self.draw_page_icon("home", color)
 
     self.scroll_line(0,
-      9, 6, self.content_width - 9,
+      6, 6, self.content_width - 6,
       self.home_ip,
       color
     )
@@ -1291,30 +1283,35 @@ class NetworkMonitor
   def draw_protocol_icon(kind)
     var color = self.color_info
 
-    # Shift protocol icon 1 pixel right and 1 pixel down.
+    # Keep column 7 clear before the node title at column 8.
     if kind == "TCP"
-      self.px(1, 3, color)
-      self.px(2, 2, color)
-      self.px(2, 4, color)
+      self.px(2, 1, color)
+      self.px(4, 1, color)
+      self.px(1, 2, color)
+      self.px(5, 2, color)
+      self.px(0, 3, color)
+      self.px(2, 3, color)
       self.px(3, 3, color)
       self.px(4, 3, color)
-      self.px(5, 2, color)
-      self.px(5, 4, color)
       self.px(6, 3, color)
+      self.px(1, 4, color)
+      self.px(5, 4, color)
+      self.px(2, 5, color)
+      self.px(4, 5, color)
 
     elif kind == "HTTP"
       color = self.color_http
-
+      self.px(2, 1, color)
       self.px(3, 1, color)
       self.px(4, 1, color)
-      self.px(2, 2, color)
+      self.px(1, 2, color)
       self.px(5, 2, color)
-      self.px(1, 3, color)
+      self.px(0, 3, color)
       self.px(3, 3, color)
-      self.px(4, 3, color)
       self.px(6, 3, color)
-      self.px(2, 4, color)
+      self.px(1, 4, color)
       self.px(5, 4, color)
+      self.px(2, 5, color)
       self.px(3, 5, color)
       self.px(4, 5, color)
     end
@@ -1469,11 +1466,14 @@ class NetworkMonitor
       return
     end
 
-    # Protocol icon on the left.
-    self.draw_protocol_icon(node["kind"])
+    var title_x = 0
+    if self.show_protocol_icon
+      self.draw_protocol_icon(node["kind"])
+      title_x = 8
+    end
 
     self.scroll_line(0,
-      8, 6, self.content_width - 8,
+      title_x, 6, self.content_width - title_x,
       node["title"],
       self.color_text
     )
@@ -1483,22 +1483,23 @@ class NetworkMonitor
   end
 
   # Shared NODES/ALERTS position marks in the final content row.
-  def draw_position_indicator(count, position)
+  def draw_position_indicator(count, position, show_failures)
     if self.node_indicator && height() > 8 && count > 1
       # Partition the available width evenly; narrow slots become single pixels.
       # Configuration validation guarantees one slot per host.
       # Extend under the instance icon only when the content area is too narrow.
       var indicator_x = count > self.content_width ? 0 : self.content_x
       var indicator_width = count > self.content_width ? width() : self.content_width
-      var slots = count
-      var active = position
       var slot = 0
-      while slot < slots
-        var left = slot * indicator_width / slots
-        var right = (slot + 1) * indicator_width / slots
-        var gap = right - left >= 3 && slots > 1 ? 1 : 0
-        rect_fill(indicator_x + left, height() - 1, right - left - gap, 1,
-                  slot == active ? self.color_node_active : self.color_node_idle)
+      while slot < count
+        var left = slot * indicator_width / count
+        var right = (slot + 1) * indicator_width / count
+        var gap = right - left >= 3 ? 1 : 0
+        var color = slot == position ? self.color_node_active : self.color_node_idle
+        if show_failures && self.nodes[self.node_indexes[slot]]["state"] == "FAIL"
+          color = slot == position ? self.color_fail : self.color_node_fail_idle
+        end
+        rect_fill(indicator_x + left, height() - 1, right - left - gap, 1, color)
         slot += 1
       end
     end
@@ -1520,18 +1521,14 @@ class NetworkMonitor
     var node = self.nodes[index]
 
     if height() <= 8
-      self.draw_one_line(
-        "alert", "FAIL",
-        node["compact_alert"],
-        self.color_fail, true
-      )
+      self.scroll_line(0, 0, 6, self.content_width, node["compact_alert"], self.color_fail)
       return
     end
 
     self.draw_two_lines(
       "alert",
       "FAIL",
-      node["target"],
+      node["display_target"],
       node["alert"],
       self.color_fail,
       self.color_reason,
@@ -1567,9 +1564,9 @@ class NetworkMonitor
     self.draw_instance_icon()
     # Draw last so the indicator also remains visible beneath edge-sized icons.
     if self.page == 2 && self.show_nodes
-      self.draw_position_indicator(size(self.node_indexes), self.node_pos)
+      self.draw_position_indicator(size(self.node_indexes), self.node_pos, true)
     elif self.page == 1
-      self.draw_position_indicator(size(self.fail_indexes), self.fail_pos)
+      self.draw_position_indicator(size(self.fail_indexes), self.fail_pos, false)
     end
   end
 end
