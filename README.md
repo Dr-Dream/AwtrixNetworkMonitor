@@ -10,6 +10,19 @@ Keep an eye on your network from your AWTRIX NG clock. NetworkMonitor checks TCP
 
 **AWTRIX Hub:** [Install NetworkMonitor](https://awtrix.de/script/eTYy7Bu4YsbA)
 
+## TC001 build
+
+The HTTP-only TC001 variant targets a 32 × 8 display. Edit
+[NetworkMonitorTC001.ax](NetworkMonitorTC001.ax) and run the
+[build script](tools/minify_tc001.py) from the repository root with Python 3.
+It uses only the standard library.
+
+    python3 tools/minify_tc001.py
+
+Upload the generated file from **build/NetworkMonitorTC001.ax** to the TC001.
+The build prints the file size and SHA-256 digest and leaves both source files
+untouched. Git ignores the generated file. The remaining sections describe the TC002.
+
 ## Features
 
 - Separate, comma-separated lists for TCP services and HTTP/HTTPS URLs.

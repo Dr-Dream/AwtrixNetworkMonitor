@@ -1,0 +1,487 @@
+# @name    NetworkMonitorTC001
+# @desc    HTTP and public IP monitoring (TC001)
+# @author  Dr-Dream / ChatGPT / Codex
+# @version 0.35
+
+# @config httphosts text "HTTP URLs" default="" maxlen=512
+# @config ipurl text "Public IP URL" default="http://ifconfig.me/ip" maxlen=256
+# @config interval number "Check interval" default=60 min=30 max=600 unit=s
+# @config wanperiod number "IP refresh" default=300 min=60 max=3600 unit=s
+# @config http_timeout number "HTTP timeout" default=5 min=1 max=30 unit=s
+# @config show_nodes bool "Show NODES" default=true
+
+# @config host_display select "Host format" default=full options=full,host_port,host
+
+# @config scrollspeed number "Scroll speed" default=65 min=10 max=300 unit=%
+# @config show_icon bool "Show icon" default=false
+# @config icon_kind select "Icon style" default=home options=home,shield,server,wifi,database,cloud
+# @config icon_color color "Instance icon color" default=#40B8E0
+# @config graph_full_pct number "Slow threshold" default=100 min=10 max=1000 unit=%
+
+
+class NetworkMonitorTC001
+  var nodes, failures, waiting
+  var scan_pos, next_scan, next_wan, checking, started, http_opts
+  var wan_ip, wan_state, show_nodes, config_error
+  var page, pos, visible, held, entry_start
+  var entry, strip_label, strip_done, strip_width, strip_end, scroll_opts
+  var icon_color, icon_dim, icon_rows, content_x, content_width
+  var graph_colors, graph_full_pct, graph_min, graph_span
+
+  def init()
+    self.content_x = 0
+    if store.get("show_icon")
+      self.content_x = 9
+      var color = store.get("icon_color")
+      self.icon_color = color
+      self.icon_dim = rgb(((color >> 16) & 255) * 3 / 5,
+                          ((color >> 8) & 255) * 3 / 5,
+                          (color & 255) * 3 / 5)
+      var kind = store.get("icon_kind")
+      if kind == "shield"
+        self.icon_rows = [8,54,65,73,65,34,28]
+      elif kind == "server"
+        self.icon_rows = [127,69,127,0,127,69,127]
+      elif kind == "wifi"
+        self.icon_rows = [62,65,0,28,34,0,8]
+      elif kind == "database"
+        self.icon_rows = [62,65,127,65,127,65,62]
+      elif kind == "cloud"
+        self.icon_rows = [0,24,36,66,65,62,0]
+      else
+        self.icon_rows = [8,20,34,127,34,42,42]
+      end
+    end
+    self.content_width = width() - self.content_x
+    # Fixed latency ramp from green to orange, oldest samples on the left.
+    self.show_nodes = store.get("show_nodes")
+    if self.show_nodes
+      self.graph_full_pct = int(store.get("graph_full_pct"))
+      self.graph_colors = [
+        0x40D080, 0x4CCD7B, 0x59C976, 0x66C570,
+        0x72C26B, 0x7FBE66, 0x8CBA60, 0x99B65B,
+        0xA5B356, 0xB2AF50, 0xBFAB4B, 0xCCA746,
+        0xD8A440, 0xE5A03B, 0xF29C36, 0xFF9830
+      ]
+    end
+    self.visible = false
+    self.held = false
+    self.strip_width = -1
+    self.strip_label = nil
+    self.checking = nil
+    self.wan_ip = nil
+    self.wan_state = "WAIT"
+    self.failures = []
+    self.scan_pos = -1
+    self.next_scan = now_ms()
+    self.next_wan = self.next_scan
+    self.http_opts = {"timeout": int(store.get("http_timeout")), "cap": 64}
+    self.page = 0
+    self.entry = "--"
+    self.scroll_opts = {
+      "mode": "wrap",
+      "direction": "left",
+      "entry": "inline",
+      "whenFits": "static",
+      "speed": int(store.get("scrollspeed")),
+      "gap": 10,
+      "holdMs": 500
+    }
+
+    self.config_error = ""
+    self.nodes = []
+    # Node slots: URL, display name, error, then up to width() samples.
+    var mode = store.get("host_display")
+    for part : re.matchall("[^,]+", store.get("httphosts"))
+      var alias = re.search("^\\s*\\[\\s*(\\S.*?)\\s*\\]\\s*(\\S+)\\s*$", part)
+      var entry = alias == nil ? part : alias[2]
+      var m = re.search("^\\s*(https?://\\S+)\\s*$", entry)
+      if m != nil
+        var label = alias == nil ? self.format_host(m[1], mode) : alias[1]
+        self.nodes.push([m[1], label, nil])
+      else
+        log("Skipped HTTP entry")
+      end
+    end
+    if size(self.nodes) > width()
+      self.config_error = str(size(self.nodes)) + " / " + str(width()) + " max"
+      self.nodes = []
+    end
+    self.waiting = size(self.nodes)
+  end
+
+  # Build styled text only for the current entry, outside the frame loop.
+  def prepare_entry()
+    if self.page == 0
+      var failed = size(self.failures)
+      var ok = size(self.nodes) - failed - self.waiting
+      var ok_color = ok > 0 ? 0x40D080 : 0x888888
+      var fail_color = failed > 0 ? 0xFF4040 : 0x888888
+      var wait_color = self.waiting > 0 ? 0xFFD040 : 0x888888
+      var ip = self.wan_ip
+      var tint = 0xFFFFFF
+      if self.wan_ip == nil
+        ip = self.wan_state == "FAIL" ? "!" : "..."
+      elif self.wan_state == "FAIL"
+        ip += " !"
+      elif self.wan_state == "CHECK"
+        ip += " ..."
+      end
+      if self.wan_state == "FAIL" tint = 0xFF4040 end
+      if self.wan_state == "CHECK" tint = 0x40B8E0 end
+      var sep = [" / ", 0xFFFFFF]
+      self.entry = [
+        [ip + "  ", tint],
+        [str(ok), ok_color], sep,
+        [str(failed), fail_color], sep,
+        [str(self.waiting), wait_color]
+      ]
+    elif self.page == 1
+      var node = self.nodes[self.failures[self.pos]]
+      self.entry = [[node[1] + " ", 0xFF4040], [node[2], 0xFF8040]]
+    elif size(self.nodes) == 0
+      self.entry = "--"
+    else
+      var node = self.nodes[self.pos]
+      var result = "--"
+      var tint = 0xFFD040
+      if node[2] != nil
+        result = "ERR"
+        tint = 0xFF4040
+      elif size(node) > 3
+        result = str(node[-1]) + "ms"
+        tint = 0x40D080
+      end
+      if self.checking == self.pos result += " ..." end
+      self.entry = [[node[1] + " ", 0xFFFFFF], [result, tint]]
+    end
+  end
+
+  # HOME -> ALERTS -> NODES. Skip empty alerts and disabled nodes.
+  def advance()
+    if !self.visible return end
+    self.pos += 1
+    var count = self.page == 1 ? size(self.failures) : size(self.nodes)
+    if self.page == 0 || self.pos >= count
+      self.pos = 0
+      if self.page == 0 && size(self.failures) > 0
+        self.page = 1
+      elif self.page != 2 && self.show_nodes
+        self.page = 2
+        self.scale_graph()
+      else
+        # Release our hold before the asynchronous transition starts.
+        self.visible = false
+        self.held = false
+        rotation.resume()
+        rotation.next()
+        return
+      end
+    end
+    self.strip_label = nil
+    self.strip_done = false
+    self.entry_start = now_ms()
+    self.prepare_entry()
+  end
+
+  def format_host(target, mode)
+    if mode != "host" && mode != "host_port" return target end
+    var authority = re.search("^(https?)://([^/?#]+)", target)
+    if authority == nil return target end
+
+    var endpoint = authority[2]
+    var credentials = re.search("^.*@(.+)$", endpoint)
+    if credentials != nil endpoint = credentials[1] end
+    var explicit_port = re.search("^(\\[[^\\]]+\\]|[^:]+):(\\d+)$", endpoint)
+    if explicit_port != nil
+      return mode == "host" ? explicit_port[1] : endpoint
+    end
+    if mode == "host" return endpoint end
+    return endpoint + (authority[1] == "https" ? ":443" : ":80")
+  end
+
+  # Only one request is active. nil = idle, -1 = WAN, otherwise a node index.
+  def request(index)
+    self.checking = index
+    var opts = self.http_opts
+    var url
+    if index < 0
+      self.wan_state = "CHECK"
+      url = store.get("ipurl")
+      opts = {"timeout": opts["timeout"], "cap": 64, "headers": {"Accept": "text/plain"}}
+    else
+      url = self.nodes[index][0]
+    end
+    if self.visible && ((index < 0 && self.page == 0) || (self.page == 2 && index == self.pos))
+      self.prepare_entry()
+    end
+    self.started = now_ms()
+    try
+      http.get(url, / body, status -> self.result(body, status, nil), opts)
+    except .. as err, msg
+      self.result(nil, 0, str(msg))
+    end
+  end
+
+  def result(body, status, reason)
+    var index = self.checking
+    self.checking = nil
+    var ok = status >= 200 && status < 300
+    if index < 0
+      self.wan_state = "FAIL"
+      if ok && body != nil
+        var m = re.search("^\\s*(\\S+)\\s*$", body)
+        if m != nil && self.valid_ip(m[1])
+          self.wan_ip = m[1]
+          self.wan_state = "OK"
+        end
+      end
+      self.next_wan = now_ms() + int(store.get("wanperiod")) * 1000
+      if self.visible && self.page == 0 self.prepare_entry() end
+      return
+    end
+
+    var node = self.nodes[index]
+    var first = size(node) == 3
+    var changed = (node[2] == nil) != ok
+    if !ok && reason == nil
+      reason = status == 0 ? "Network error" : "HTTP " + str(status)
+    end
+    node[2] = reason
+    if first self.waiting -= 1 end
+    # Without NODES only the latest result is needed to distinguish pending hosts.
+    if !first && (!self.show_nodes || size(node) >= width() + 3) node.remove(3) end
+    node.push(ok ? now_ms() - self.started : -1)
+
+    if changed
+      # Keep failures in host order and reuse the list across scans.
+      var count = 0
+      var i = 0
+      while i < size(self.nodes)
+        if self.nodes[i][2] != nil
+          if count < size(self.failures)
+            self.failures[count] = i
+          else
+            self.failures.push(i)
+          end
+          count += 1
+        end
+        i += 1
+      end
+      if count < size(self.failures) self.failures.remove(count) end
+    end
+
+    if !self.visible return end
+    if self.page == 2
+      self.scale_graph()
+      if self.pos == index self.prepare_entry() end
+    elif self.page == 1
+      if size(self.failures) == 0
+        self.advance()
+      else
+        self.pos = self.pos % size(self.failures)
+        if changed || index == self.failures[self.pos] self.prepare_entry() end
+      end
+    elif first || changed
+      self.prepare_entry()
+    end
+  end
+
+  # Accept IPv4 and IPv6, including embedded IPv4; reject HTML.
+  def valid_ip(value)
+    var address = value
+    var tail = re.search("^(.*:)?(\\d+\\.\\d+\\.\\d+\\.\\d+)$", value)
+    if tail != nil
+      for part : re.matchall("\\d+", tail[2])
+        if size(part) > 3 || int(part) > 255 return false end
+      end
+      if tail[1] == nil return true end
+      address = tail[1] + "0:0"
+    end
+    var groups = 0
+    var compressed = re.search("^([0-9a-fA-F]+(:[0-9a-fA-F]+)*)?::([0-9a-fA-F]+(:[0-9a-fA-F]+)*)?$", address)
+    if compressed == nil && re.search("^[0-9a-fA-F]+(:[0-9a-fA-F]+)*$", address) == nil
+      return false
+    end
+    for part : re.matchall("[0-9a-fA-F]+", address)
+      if size(part) > 4 return false end
+      groups += 1
+    end
+    return compressed != nil ? groups < 8 : groups == 8
+  end
+
+  def loop()
+    if self.config_error != "" return end
+    var now = now_ms()
+    if self.visible
+      var elapsed = now - self.entry_start
+      if elapsed >= self.duration() && (self.strip_done || elapsed >= 60000)
+        self.advance()
+      end
+    end
+    if self.checking != nil return end
+    if now >= self.next_wan
+      self.request(-1)
+      return
+    end
+    if self.scan_pos < 0
+      if now < self.next_scan
+        return
+      end
+      self.scan_pos = 0
+    end
+
+    if self.scan_pos >= size(self.nodes)
+      self.scan_pos = -1
+      self.next_scan = now + int(store.get("interval")) * 1000
+      return
+    end
+
+    var index = self.scan_pos
+    self.scan_pos += 1
+
+    self.request(index)
+  end
+
+  # Lifecycle
+
+  def duration()
+    return 5000
+  end
+
+  def on_show()
+    self.visible = true
+    self.page = 0
+    self.pos = 0
+    if self.config_error == ""
+      self.entry_start = now_ms()
+      self.strip_done = false
+      self.strip_label = nil
+      self.prepare_entry()
+      self.held = true
+      rotation.pause()
+    end
+  end
+
+  def on_hide()
+    self.visible = false
+    self.entry = "--"
+    self.strip_label = nil
+    if self.held
+      self.held = false
+      rotation.resume()
+    end
+  end
+
+  # Navigation
+
+  # Leave left and right available for the firmware's app navigation.
+  def on_button(btn)
+    if !self.visible || self.config_error != "" || btn != "select" return false end
+    var now = now_ms()
+    self.next_scan = now
+    self.next_wan = now
+    return true
+  end
+
+  # Compute the common scale only when showing NODES.
+  def scale_graph()
+    var low = -1
+    var high = 1
+    var n = 0
+    while n < size(self.nodes)
+      var node = self.nodes[n]
+      var i = 3
+      while i < size(node)
+        var v = node[i]
+        if v >= 0 && (low < 0 || v < low) low = v end
+        if v > high high = v end
+        i += 1
+      end
+      n += 1
+    end
+    low = max(0, low)
+    self.graph_min = low
+    self.graph_span = max(1, max(high - low, max(1, low) * self.graph_full_pct / 100))
+  end
+
+  def draw()
+    clear()
+    font("small")
+
+    if self.config_error != ""
+      scroll_text(0, 6, width(), self.config_error, 0xFF4040)
+      return
+    end
+
+    var label = self.entry
+    var w = self.content_width
+    var runs = scroll_text(self.content_x, 6, w, label, 0xFFD040, self.scroll_opts)
+    if self.strip_label != label
+      var ink = text_ink_width(label)
+      # Equal widths share the scroll phase. Wait for a complete pass.
+      self.strip_end = runs + (ink == self.strip_width ? 2 : 1)
+      self.strip_width = ink
+      self.strip_label = label
+      self.strip_done = ink <= w
+    elif runs >= self.strip_end
+      self.strip_done = true
+    end
+
+    if self.content_x > 0
+      var tint = (now_ms() / 350) % 4 == 3 ? self.icon_dim : self.icon_color
+      var r = 0
+      while r < 7
+        var bits = self.icon_rows[r]
+        var col = 7
+        while bits > 0
+          if (bits & 1) != 0 pixel(col, r, tint) end
+          bits = bits >> 1
+          col -= 1
+        end
+        r += 1
+      end
+    end
+
+    if self.page == 0 || !self.visible return end
+    var count = size(self.failures)
+    if self.page == 2
+      count = size(self.nodes)
+      if count == 0 return end
+      var node = self.nodes[self.pos]
+      var samples = size(node) - 3
+      var bottom = height() - 1
+      if samples < width() rect_fill(samples, bottom, width() - samples, 1, 0x404040) end
+      var x = 0
+      while x < samples
+        var sample = node[x + 3]
+        var color = 0xFF4040
+        if sample >= 0
+          var shade = (sample - self.graph_min) * 15 / self.graph_span
+          color = self.graph_colors[clamp(shade, 0, 15)]
+        end
+        pixel(x, bottom, color)
+        x += 1
+      end
+    end
+
+    # Extend under the icon only when one pixel per host would not fit.
+    if count <= 1 return end
+    if count > w w = width() end
+    var slot = 0
+    while slot < count
+      var left = slot * w / count
+      var span = (slot + 1) * w / count - left
+      var active = slot == self.pos
+      var color = active ? 0xFFFFFF : 0x606060
+      if self.page == 1 || self.nodes[slot][2] != nil
+        color = active ? 0xFF4040 : 0x992626
+      end
+      if span >= 3 span -= 1 end
+      rect_fill(width() - w + left, 0, span, 1, color)
+      slot += 1
+    end
+  end
+end
+
+return NetworkMonitorTC001()
