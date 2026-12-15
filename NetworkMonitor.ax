@@ -534,6 +534,9 @@ class NetworkMonitor
       elif node["state"] == "FAIL"
         self.fail_count += 1
         self.fail_indexes.push(i)
+        if height() <= 8
+          node["compact_alert"] = node["display_target"] + " " + node["reason"]
+        end
       else
         self.wait_count += 1
       end
@@ -541,12 +544,6 @@ class NetworkMonitor
       i += 1
     end
 
-    var pos = 0
-    for index : self.fail_indexes
-      self.nodes[index]["alert"] = self.nodes[index]["reason"] + "  " + str(pos + 1) + "/" + str(size(self.fail_indexes))
-      self.nodes[index]["compact_alert"] = self.nodes[index]["display_target"] + " " + self.nodes[index]["alert"]
-      pos += 1
-    end
     self.prepare_home()
     if self.page == 1 && self.fail_count == 0
       self.next_page(false)
@@ -1516,7 +1513,7 @@ class NetworkMonitor
       "alert",
       "FAIL",
       node["display_target"],
-      node["alert"],
+      node["reason"],
       self.color_fail,
       self.color_reason,
       true
