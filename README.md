@@ -49,13 +49,13 @@ The lower counters use the full available interface width; their indentation abo
 ```text
 +--------------------------------------------------+
 | https://example.com/health                         |
-| [X] HTTP 503  1/2                                  |
+| [X] HTTP 503                                       |
 +--------------------------------------------------+
 ```
 
 An optional bottom-row indicator shows the current alert in white and other active failures in gray. Its positions refer only to failed targets, in alert order. It uses the same spacing as the NODES indicator and is enabled by default through **Show page indicators**. With just one failure, the indicator is hidden and the original text position is retained. The second text line moves up one pixel while the indicator is visible.
 
-Only failed targets appear here. The first line shows the target; the second shows the failure reason and its position in the failure list. The host label uses the full content width. A cross marks the failure reason on two-line displays. The page is skipped when there are no failed targets.
+Only failed targets appear here. The first line shows the target. The second shows only the failure reason. The host label uses the full content width. A cross marks the failure reason on two-line displays. The page is skipped when there are no failed targets.
 
 Examples of failure reasons include `HTTP 503`, `Network error`, `timeout`, `refused`, and `dns`; TCP reason strings come from the firmware.
 
